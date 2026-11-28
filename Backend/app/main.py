@@ -34,21 +34,19 @@ app = FastAPI(
 )
 
 
-# CORS configuration for local and production frontends
+# CORS configuration for local and Vercel deployments
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:4200",
-        "http://127.0.0.1:4200",
-        "https://content-analyzer-7g8v9gil6-haris9048s-projects.vercel.app",
-        "https://content-analyzer-34op1g3fk-haris9048s-projects.vercel.app",
-        "https://content-analyzer-lqxus3trb-haris9048s-projects.vercel.app",
-        "https://content-analyzer-cbbxypl28-haris9048s-projects.vercel.app"
+        "http://127.0.0.1:4200"
     ],
+    allow_origin_regex=r"^https://content-analyzer-[a-z0-9-]+-haris9048s-projects\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"]
 )
+
 
 # Authentication routes
 app.include_router(
