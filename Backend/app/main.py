@@ -42,7 +42,8 @@ app.add_middleware(
         "http://127.0.0.1:4200",
         "https://content-analyzer-7g8v9gil6-haris9048s-projects.vercel.app",
         "https://content-analyzer-34op1g3fk-haris9048s-projects.vercel.app",
-        "https://content-analyzer-lqxus3trb-haris9048s-projects.vercel.app"
+        "https://content-analyzer-lqxus3trb-haris9048s-projects.vercel.app",
+        "https://content-analyzer-cbbxypl28-haris9048s-projects.vercel.app"
     ],
     allow_credentials=True,
     allow_methods=["*"],
