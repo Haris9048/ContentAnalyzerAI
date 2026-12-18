@@ -194,6 +194,7 @@ export interface Campaign {
   posts: Post[];
   monitor: MonitorReport | null;
   agent_log: AgentLogEntry[];
+  job?: { status: 'running' | 'done' | 'error'; error?: string | null } | null;
   created_at: string;
   updated_at?: string;
 }

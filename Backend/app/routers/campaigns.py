@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from ..agents import (
     research_agent,
@@ -27,6 +27,8 @@ PLAN_KEYS = (
     "id", "day", "title", "angle",
     "format", "objective", "best_time", "pillar"
 )
+
+STALE_JOB_SECONDS = 600
 
 
 # ---------------------------------------------------------------
@@ -129,7 +131,49 @@ def _call(fn, *args):
 
 
 # ---------------------------------------------------------------
-# stage runners (shared by single-step endpoints and autopilot)
+# background job helpers
+# ---------------------------------------------------------------
+
+def _job_running(c: dict) -> bool:
+    job = c.get("job") or {}
+
+    if job.get("status") != "running":
+        return False
+
+    return (time.time() - job.get("started", 0)) < STALE_JOB_SECONDS
+
+
+def _run_job(oid, fn, *args) -> None:
+    c = campaigns.find_one({"_id": oid})
+    status, error = "done", None
+
+    try:
+        fn(c, *args)
+    except HTTPException as e:
+        status, error = "error", str(e.detail)
+    except Exception as e:
+        status, error = "error", str(e)[:300]
+
+    campaigns.update_one(
+        {"_id": oid},
+        {"$set": {"job": {"status": status, "error": error, "started": 0}}}
+    )
+
+
+def _start(c: dict, background: BackgroundTasks, fn, *args) -> dict:
+    if _job_running(c):
+        raise HTTPException(409, "Agents are already working on this campaign")
+
+    job = {"status": "running", "error": None, "started": time.time()}
+    campaigns.update_one({"_id": c["_id"]}, {"$set": {"job": job}})
+    c["job"] = job
+
+    background.add_task(_run_job, c["_id"], fn, *args)
+    return _present(c)
+
+
+# ---------------------------------------------------------------
+# stage runners (run in the background)
 # ---------------------------------------------------------------
 
 def _do_research(c: dict) -> None:
@@ -234,6 +278,54 @@ def _do_create(c: dict) -> None:
     ))
 
 
+def _do_autopilot(c: dict, posts_count: int) -> None:
+    if not c.get("research") or not c.get("ideas"):
+        _do_research(c)
+
+    if not c.get("chosen_idea_id"):
+        _do_choose(c, None, auto=True)
+
+    if not c.get("plan"):
+        _do_plan(c, posts_count)
+
+    if not c.get("posts"):
+        _do_create(c)
+
+
+def _do_regenerate(c: dict, post_id: str) -> None:
+    post = _find_post(c, post_id)
+    item = {key: post.get(key) for key in PLAN_KEYS}
+
+    creatives, seconds = _call(creative_agent, c, [item])
+    post["creative"] = creatives[0]
+
+    _commit(c, {"posts": c["posts"]}, _entry(
+        "Creative Agent",
+        f"Regenerated creative for Day {post['day']}",
+        seconds
+    ))
+
+
+def _posts_with_data(c: dict) -> list:
+    return [
+        p for p in c.get("posts", [])
+        if p["metrics"].get("views", 0) or p["metrics"].get("reach", 0)
+    ]
+
+
+def _do_monitor(c: dict) -> None:
+    with_data = _posts_with_data(c)
+
+    report, seconds = _call(monitor_agent, c, with_data)
+    report["generated_at"] = _now_iso()
+
+    _commit(c, {"monitor": report}, _entry(
+        "Monitor Agent",
+        f"Analysed {len(with_data)} post(s)",
+        seconds
+    ))
+
+
 # ---------------------------------------------------------------
 # campaign CRUD
 # ---------------------------------------------------------------
@@ -262,6 +354,7 @@ def create_campaign(
         "posts": [],
         "monitor": None,
         "agent_log": [],
+        "job": None,
         "created_at": now,
         "updated_at": now
     }
@@ -314,17 +407,17 @@ def delete_campaign(
 
 
 # ---------------------------------------------------------------
-# pipeline steps
+# pipeline steps (AI steps start a background job and return at once)
 # ---------------------------------------------------------------
 
 @router.post("/{campaign_id}/research")
 def run_research(
     campaign_id: str,
+    background: BackgroundTasks,
     current_user: dict = Depends(get_current_user)
 ):
     c = _get(campaign_id, current_user)
-    _do_research(c)
-    return _present(c)
+    return _start(c, background, _do_research)
 
 
 @router.post("/{campaign_id}/choose")
@@ -342,45 +435,41 @@ def choose_idea(
 def build_plan(
     campaign_id: str,
     data: PlanIn,
+    background: BackgroundTasks,
     current_user: dict = Depends(get_current_user)
 ):
     c = _get(campaign_id, current_user)
-    _do_plan(c, data.posts_count)
-    return _present(c)
+
+    if not c.get("chosen_idea_id"):
+        raise HTTPException(400, "Choose an idea first")
+
+    return _start(c, background, _do_plan, data.posts_count)
 
 
 @router.post("/{campaign_id}/create")
 def create_creatives(
     campaign_id: str,
+    background: BackgroundTasks,
     current_user: dict = Depends(get_current_user)
 ):
     c = _get(campaign_id, current_user)
-    _do_create(c)
-    return _present(c)
+
+    if not c.get("plan"):
+        raise HTTPException(400, "Build the content plan first")
+
+    return _start(c, background, _do_create)
 
 
 @router.post("/{campaign_id}/autopilot")
 def autopilot(
     campaign_id: str,
     data: PlanIn,
+    background: BackgroundTasks,
     current_user: dict = Depends(get_current_user)
 ):
-    """Runs every missing step up to Create."""
+    """Runs every missing step up to Create, in the background."""
     c = _get(campaign_id, current_user)
-
-    if not c.get("research") or not c.get("ideas"):
-        _do_research(c)
-
-    if not c.get("chosen_idea_id"):
-        _do_choose(c, None, auto=True)
-
-    if not c.get("plan"):
-        _do_plan(c, data.posts_count)
-
-    if not c.get("posts"):
-        _do_create(c)
-
-    return _present(c)
+    return _start(c, background, _do_autopilot, data.posts_count)
 
 
 # ---------------------------------------------------------------
@@ -416,23 +505,12 @@ def edit_post(
 def regenerate_post(
     campaign_id: str,
     post_id: str,
+    background: BackgroundTasks,
     current_user: dict = Depends(get_current_user)
 ):
     c = _get(campaign_id, current_user)
-    post = _find_post(c, post_id)
-
-    item = {key: post.get(key) for key in PLAN_KEYS}
-
-    creatives, seconds = _call(creative_agent, c, [item])
-    post["creative"] = creatives[0]
-
-    _commit(c, {"posts": c["posts"]}, _entry(
-        "Creative Agent",
-        f"Regenerated creative for Day {post['day']}",
-        seconds
-    ))
-
-    return _present(c)
+    _find_post(c, post_id)
+    return _start(c, background, _do_regenerate, post_id)
 
 
 @router.put("/{campaign_id}/posts/{post_id}/metrics")
@@ -461,6 +539,7 @@ def save_post_metrics(
 @router.post("/{campaign_id}/monitor")
 def run_monitor(
     campaign_id: str,
+    background: BackgroundTasks,
     current_user: dict = Depends(get_current_user)
 ):
     c = _get(campaign_id, current_user)
@@ -468,24 +547,10 @@ def run_monitor(
     if not c.get("posts"):
         raise HTTPException(400, "Create the posts first")
 
-    with_data = [
-        p for p in c["posts"]
-        if p["metrics"].get("views", 0) or p["metrics"].get("reach", 0)
-    ]
-
-    if not with_data:
+    if not _posts_with_data(c):
         raise HTTPException(
             400,
             "Enter metrics (views or reach) for at least one post first"
         )
 
-    report, seconds = _call(monitor_agent, c, with_data)
-    report["generated_at"] = _now_iso()
-
-    _commit(c, {"monitor": report}, _entry(
-        "Monitor Agent",
-        f"Analysed {len(with_data)} post(s)",
-        seconds
-    ))
-
-    return _present(c)
+    return _start(c, background, _do_monitor)

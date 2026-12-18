@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -93,7 +93,7 @@ import { formatDate } from '../../core/utils';
             class="btn btn-primary"
             (click)="autopilot()"
             [disabled]="!!busy">
-            {{ busy === 'autopilot' ? 'Agents working...' : '⚡ Run agents (autopilot)' }}
+            {{ (busy === 'autopilot' || busy === 'resume') ? 'Agents working...' : '⚡ Run agents (autopilot)' }}
           </button>
         </div>
       </div>
@@ -116,7 +116,8 @@ import { formatDate } from '../../core/utils';
 
       <p class="error-message" *ngIf="error">{{ error }}</p>
       <p class="muted small-note" *ngIf="busy">
-        An agent is working. This can take up to a minute...
+        An agent is working. This can take a few minutes. Results appear
+        below as each step finishes...
       </p>
 
       <!-- ============ 1. RESEARCH ============ -->
@@ -531,7 +532,7 @@ import { formatDate } from '../../core/utils';
     </ng-template>
   `
 })
-export class CampaignDetailComponent implements OnInit {
+export class CampaignDetailComponent implements OnInit, OnDestroy {
   campaign: Campaign | null = null;
   log: AgentLogEntry[] = [];
 
@@ -550,6 +551,9 @@ export class CampaignDetailComponent implements OnInit {
   savedKey = '';
 
   formatDate = formatDate;
+
+  private pollTimer: ReturnType<typeof setTimeout> | undefined;
+  private destroyed = false;
 
   stages: { key: Stage; label: string; agent: string }[] = [
     { key: 'research', label: 'Research', agent: 'Research + Ideation' },
@@ -578,9 +582,22 @@ export class CampaignDetailComponent implements OnInit {
     const id = this.route.snapshot.paramMap.get('id') || '';
 
     this.api.getCampaign(id).subscribe({
-      next: campaign => this.setCampaign(campaign, true),
+      next: campaign => {
+        this.setCampaign(campaign, true);
+
+        // If the page was reloaded while agents were running, resume polling.
+        if (campaign.job?.status === 'running') {
+          this.busy = 'resume';
+          this.waitForJob(campaign, c => this.view = c.stage, true);
+        }
+      },
       error: () => this.loadError = 'Campaign not found.'
     });
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    clearTimeout(this.pollTimer);
   }
 
   private get id(): string {
@@ -632,9 +649,8 @@ export class CampaignDetailComponent implements OnInit {
 
     request.subscribe({
       next: campaign => {
-        this.busy = '';
         this.setCampaign(campaign);
-        onSuccess(campaign);
+        this.waitForJob(campaign, onSuccess);
       },
       error: err => {
         this.busy = '';
@@ -644,6 +660,40 @@ export class CampaignDetailComponent implements OnInit {
         );
       }
     });
+  }
+
+  // If the backend job is running, check every 3 seconds until it finishes.
+  private waitForJob(
+    c: Campaign,
+    onSuccess: (campaign: Campaign) => void,
+    started = false
+  ): void {
+    if (this.destroyed) return;
+
+    if (c.job?.status === 'running') {
+      clearTimeout(this.pollTimer);
+
+      this.pollTimer = setTimeout(() => {
+        this.api.getCampaign(c.id).subscribe({
+          next: fresh => {
+            this.setCampaign(fresh);
+            this.waitForJob(fresh, onSuccess, true);
+          },
+          // network blip: keep polling
+          error: () => this.waitForJob(c, onSuccess, true)
+        });
+      }, 3000);
+
+      return;
+    }
+
+    this.busy = '';
+
+    if (started && c.job?.status === 'error') {
+      this.error = c.job.error || 'The agents failed. Please try again.';
+    } else {
+      onSuccess(c);
+    }
   }
 
   // ---------- pipeline actions ----------
