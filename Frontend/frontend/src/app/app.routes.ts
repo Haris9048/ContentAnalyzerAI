@@ -7,6 +7,8 @@ import { MetricsComponent } from './pages/metrics/metrics.component';
 import { AnalysisComponent } from './pages/analysis/analysis.component';
 import { IdeasComponent } from './pages/ideas/ideas.component';
 import { HistoryComponent } from './pages/history/history.component';
+import { CampaignsComponent } from './pages/campaigns/campaigns.component';
+import { CampaignDetailComponent } from './pages/campaigns/campaign-detail.component';
 
 import { LayoutComponent } from './layout/layout.component';
 import { authGuard } from './core/auth.guard';
@@ -24,6 +26,14 @@ export const routes: Routes = [
       {
         path: '',
         component: DashboardComponent
+      },
+      {
+        path: 'campaigns',
+        component: CampaignsComponent
+      },
+      {
+        path: 'campaigns/:id',
+        component: CampaignDetailComponent
       },
       {
         path: 'upload',

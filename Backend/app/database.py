@@ -16,6 +16,7 @@ db = client[settings.DB_NAME]
 users = db["users"]
 videos = db["videos"]
 analyses = db["analyses"]
+campaigns = db["campaigns"]
 
 
 def init_indexes() -> None:
@@ -27,6 +28,11 @@ def init_indexes() -> None:
     ])
 
     analyses.create_index([
+        ("user_id", 1),
+        ("created_at", -1)
+    ])
+
+    campaigns.create_index([
         ("user_id", 1),
         ("created_at", -1)
     ])

@@ -1,4 +1,3 @@
-
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
@@ -48,6 +47,13 @@ import { AuthService } from '../core/auth.service';
             [routerLinkActiveOptions]="{exact: true}"
             (click)="closeMobileMenu()">
             <span>▦</span> Dashboard
+          </a>
+
+          <a
+            routerLink="/campaigns"
+            routerLinkActive="active"
+            (click)="closeMobileMenu()">
+            <span>⚡</span> Campaigns
           </a>
 
           <a
@@ -121,7 +127,7 @@ import { AuthService } from '../core/auth.service';
             </button>
 
             <span class="topbar-title">
-              Instagram Growth Analyser
+              Multi-Agent Content Studio
             </span>
           </div>
 

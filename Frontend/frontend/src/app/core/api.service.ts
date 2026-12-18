@@ -1,4 +1,3 @@
-
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
@@ -8,7 +7,10 @@ import {
   Video,
   Metrics,
   Summary,
-  HistoryItem
+  HistoryItem,
+  Campaign,
+  CampaignInput,
+  CampaignSummary
 } from './models';
 
 @Injectable({
@@ -128,6 +130,123 @@ export class ApiService {
   deleteHistory(id: string): Observable<any> {
     return this.http.delete(
       `${this.apiUrl}/api/history/${id}`
+    );
+  }
+
+  // =========================
+  // CAMPAIGNS (MULTI-AGENT)
+  // =========================
+
+  listCampaigns(): Observable<CampaignSummary[]> {
+    return this.http.get<CampaignSummary[]>(
+      `${this.apiUrl}/api/campaigns`
+    );
+  }
+
+  createCampaign(data: CampaignInput): Observable<Campaign> {
+    return this.http.post<Campaign>(
+      `${this.apiUrl}/api/campaigns`,
+      data
+    );
+  }
+
+  getCampaign(id: string): Observable<Campaign> {
+    return this.http.get<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}`
+    );
+  }
+
+  deleteCampaign(id: string): Observable<any> {
+    return this.http.delete(
+      `${this.apiUrl}/api/campaigns/${id}`
+    );
+  }
+
+  runResearch(id: string): Observable<Campaign> {
+    return this.http.post<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/research`,
+      {}
+    );
+  }
+
+  chooseIdea(
+    id: string,
+    ideaId: string | null
+  ): Observable<Campaign> {
+    return this.http.post<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/choose`,
+      { idea_id: ideaId }
+    );
+  }
+
+  buildPlan(
+    id: string,
+    postsCount: number
+  ): Observable<Campaign> {
+    return this.http.post<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/plan`,
+      { posts_count: postsCount }
+    );
+  }
+
+  createCreatives(id: string): Observable<Campaign> {
+    return this.http.post<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/create`,
+      {}
+    );
+  }
+
+  autopilot(
+    id: string,
+    postsCount: number
+  ): Observable<Campaign> {
+    return this.http.post<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/autopilot`,
+      { posts_count: postsCount }
+    );
+  }
+
+  editPost(
+    id: string,
+    postId: string,
+    data: {
+      script: string;
+      caption: string;
+      image_prompt: string;
+      hashtags: string[];
+    }
+  ): Observable<Campaign> {
+    return this.http.put<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/posts/${postId}`,
+      data
+    );
+  }
+
+  regeneratePost(
+    id: string,
+    postId: string
+  ): Observable<Campaign> {
+    return this.http.post<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/posts/${postId}/regenerate`,
+      {}
+    );
+  }
+
+  savePostMetrics(
+    id: string,
+    postId: string,
+    metrics: Metrics
+  ): Observable<Campaign> {
+    return this.http.put<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/posts/${postId}/metrics`,
+      metrics
+    );
+  }
+
+  runMonitor(id: string): Observable<Campaign> {
+    return this.http.post<Campaign>(
+      `${this.apiUrl}/api/campaigns/${id}/monitor`,
+      {}
     );
   }
 }

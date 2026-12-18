@@ -1,4 +1,3 @@
-
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -7,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .database import client, init_indexes
 
-from .routers import auth, videos, analytics, ai, history
+from .routers import auth, videos, analytics, ai, history, campaigns
 
 
 @asynccontextmanager
@@ -28,8 +27,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="GrowthLens API",
-    description="Instagram content performance and AI analysis API",
-    version="1.0.0",
+    description="Multi-agent Instagram content platform: research, plan, create, publish and monitor",
+    version="2.0.0",
     lifespan=lifespan
 )
 
@@ -81,6 +80,13 @@ app.include_router(
     history.router,
     prefix="/api/history",
     tags=["History"]
+)
+
+# Multi-agent campaign pipeline
+app.include_router(
+    campaigns.router,
+    prefix="/api/campaigns",
+    tags=["Campaigns"]
 )
 
 

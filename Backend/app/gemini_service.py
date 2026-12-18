@@ -1,9 +1,8 @@
-
 import json
 import time
 
 from google import genai
-from google.genai import errors
+from google.genai import errors, types
 
 from .config import settings
 
@@ -19,8 +18,19 @@ def get_client():
         )
 
     return genai.Client(
-        api_key=settings.GEMINI_API_KEY
+        api_key=settings.GEMINI_API_KEY,
+        http_options=types.HttpOptions(timeout=120000)  # 120 seconds
     )
+
+
+def _fast_config():
+    """Low thinking effort. Returns None if the SDK doesn't support it."""
+    try:
+        return types.GenerateContentConfig(
+            thinking_config=types.ThinkingConfig(thinking_level="low")
+        )
+    except Exception:
+        return None
 
 
 # --------------------------------------------------
@@ -44,33 +54,54 @@ def parse_json_response(result: str):
 def generate_text(prompt: str) -> str:
     client = get_client()
 
-    primary_model = settings.GEMINI_MODEL
-    fallback_model = getattr(
-        settings,
-        "GEMINI_FALLBACK_MODEL",
-        None
-    )
+    models = [settings.GEMINI_MODEL]
 
-    models = [primary_model]
+    fallback = getattr(settings, "GEMINI_FALLBACK_MODEL", None)
 
-    if fallback_model and fallback_model != primary_model:
-        models.append(fallback_model)
+    if fallback and fallback != settings.GEMINI_MODEL:
+        models.append(fallback)
 
     last_error = None
+    use_config = True
 
     for model in models:
 
-        for attempt in range(3):
+        for attempt in range(2):
+            started = time.time()
 
             try:
                 print(
                     f"Generating content using {model} "
-                    f"(attempt {attempt + 1}/3)"
+                    f"(attempt {attempt + 1}/2)"
                 )
 
-                response = client.models.generate_content(
-                    model=model,
-                    contents=prompt
+                config = _fast_config() if use_config else None
+
+                try:
+                    response = client.models.generate_content(
+                        model=model,
+                        contents=prompt,
+                        config=config
+                    )
+                except errors.ClientError as error:
+                    # The model may not accept the thinking setting.
+                    if config is None:
+                        raise
+
+                    print(
+                        "Retrying without thinking config: "
+                        f"{str(error)[:150]}"
+                    )
+                    use_config = False
+
+                    response = client.models.generate_content(
+                        model=model,
+                        contents=prompt
+                    )
+
+                print(
+                    f"{model} answered in "
+                    f"{time.time() - started:.1f}s"
                 )
 
                 if not response.text:
@@ -80,25 +111,20 @@ def generate_text(prompt: str) -> str:
 
                 return response.text
 
-            except errors.ServerError as error:
-                last_error = error
-
-                print(
-                    f"Temporary Gemini server error with {model}: {error}"
-                )
-
-                if attempt < 2:
-                    time.sleep(2 ** (attempt + 1))
-
             except errors.ClientError as error:
                 last_error = error
+                print(f"Gemini client error with {model}: {error}")
+                break  # try the fallback model
 
+            except Exception as error:
+                last_error = error
                 print(
-                    f"Gemini client error with {model}: {error}"
+                    f"{model} failed after "
+                    f"{time.time() - started:.1f}s: {error}"
                 )
 
-                # Try the fallback model for model-related errors.
-                break
+                if attempt < 1:
+                    time.sleep(2)
 
     raise RuntimeError(
         f"Gemini generation failed. Last error: {last_error}"
