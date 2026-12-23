@@ -38,7 +38,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:4200",
-        "http://127.0.0.1:4200"
+        "http://127.0.0.1:4200",
+        "https://content-analyzer-ai-mu.vercel.app"
     ],
     allow_origin_regex=r"^https://content-analyzer-[a-z0-9-]+-haris9048s-projects\.vercel\.app$",
     allow_credentials=True,
