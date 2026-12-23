@@ -8,6 +8,7 @@ import { ApiService } from '../../core/api.service';
 import {
   AgentLogEntry,
   Campaign,
+  Idea,
   Metrics,
   Post,
   Stage
@@ -18,152 +19,150 @@ import { formatDate } from '../../core/utils';
   selector: 'app-campaign-detail',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink],
-  styles: [`
-    .stepper {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 10px;
-      margin-bottom: 22px;
-    }
-    .step {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 4px;
-      padding: 12px;
-      border: 1px solid var(--border);
-      border-radius: 11px;
-      background: #fff;
-      text-align: left;
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--muted);
-    }
-    .step small { font-size: 10px; font-weight: 500; }
-    .step-num {
-      width: 22px;
-      height: 22px;
-      display: grid;
-      place-items: center;
-      border-radius: 50%;
-      background: #eceaf5;
-      font-size: 11px;
-    }
-    .step.done .step-num { background: var(--green); color: #fff; }
-    .step.current .step-num { background: var(--primary); color: #fff; }
-    .step.active { border-color: var(--primary); color: var(--text); }
-    .step:disabled { opacity: 0.5; cursor: not-allowed; }
-    .badge {
-      display: inline-block;
-      background: #eeecff;
-      color: var(--primary);
-      border-radius: 20px;
-      padding: 4px 10px;
-      font-size: 10px;
-      font-weight: 800;
-      margin-left: 6px;
-    }
-    .badge.ok { background: #e6f6ee; color: var(--green); }
-    .idea-card.picked { border-color: var(--primary); }
-    .idea-card .btn { margin-top: 12px; }
-    .lbl { font-size: 10px; font-weight: 800; color: var(--primary); }
-    .post-card { margin-top: 18px; }
-    .post-card textarea { margin-bottom: 6px; }
-    .gap-top { margin-top: 18px; }
-    @media (max-width: 700px) {
-      .stepper { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    }
-  `],
   template: `
     <ng-container *ngIf="campaign as c; else loadingTpl">
 
       <div class="page-header">
         <div>
-          <a routerLink="/campaigns" class="text-link">← All campaigns</a>
+          <a routerLink="/campaigns" class="text-link">← All content plans</a>
           <h1>{{ c.name }}</h1>
-          <p class="muted">{{ c.niche }} · Goal: {{ c.goal }}</p>
-        </div>
-
-        <div class="button-row" *ngIf="stageIndex(c.stage) < 4">
-          <select [(ngModel)]="postsCount" style="width:auto">
-            <option *ngFor="let n of countOptions" [ngValue]="n">{{ n }} posts</option>
-          </select>
-
-          <button
-            class="btn btn-primary"
-            (click)="autopilot()"
-            [disabled]="!!busy">
-            {{ (busy === 'autopilot' || busy === 'resume') ? 'Agents working...' : '⚡ Run agents (autopilot)' }}
-          </button>
+          <p class="muted">{{ c.niche }} · {{ c.goal }}</p>
         </div>
       </div>
 
-      <!-- Pipeline stepper -->
-      <div class="stepper">
-        <button
-          *ngFor="let s of stages; let i = index"
-          class="step"
-          [class.done]="i < stageIndex(c.stage)"
-          [class.current]="i === stageIndex(c.stage)"
-          [class.active]="view === s.key"
-          [disabled]="i > stageIndex(c.stage)"
-          (click)="view = s.key">
-          <span class="step-num">{{ i < stageIndex(c.stage) ? '✓' : i + 1 }}</span>
-          <span>{{ s.label }}</span>
-          <small>{{ s.agent }}</small>
-        </button>
-      </div>
+      <p class="banner banner-error" *ngIf="error">{{ error }}</p>
 
-      <p class="error-message" *ngIf="error">{{ error }}</p>
-      <p class="muted small-note" *ngIf="busy">
-        An agent is working. This can take a few minutes. Results appear
-        below as each step finishes...
+      <p class="banner banner-info" *ngIf="workingText">
+        <span class="spinner"></span>{{ workingText }}
       </p>
 
-      <!-- ============ 1. RESEARCH ============ -->
-      <section class="panel" *ngIf="view === 'research'">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">STEP 1 · RESEARCH + IDEATION</p>
-            <h2>Research Agent</h2>
-            <p class="muted">
-              Maps your niche, audience, pillars and gaps. The Ideation Agent
-              then proposes and scores ideas.
-            </p>
-          </div>
+      <!-- ============ BUILDING PROGRESS ============ -->
+      <section class="panel progress-card" *ngIf="isBuilding">
+        <div class="bar"></div>
+        <h2 class="section-title">Creating your content…</h2>
+        <p class="muted">
+          This usually takes a minute or two. You can leave this page and come
+          back, it keeps working.
+        </p>
 
+        <ul class="steps">
+          <li
+            class="step-row"
+            *ngFor="let s of buildSteps(c)"
+            [class.done]="s.done"
+            [class.active]="s.active">
+            <span class="step-dot">
+              <ng-container *ngIf="s.done">✓</ng-container>
+              <span class="spinner" *ngIf="s.active"></span>
+            </span>
+            <span>{{ s.label }}</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- ============ START HERE ============ -->
+      <section class="hero" *ngIf="!isBuilding && stageIndex(c.stage) < 3">
+        <p class="hero-eyebrow">YOUR CONTENT PLAN</p>
+
+        <h2 class="hero-title">
+          {{ c.research ? 'Let’s finish your content plan' : 'Let’s build your content plan' }}
+        </h2>
+
+        <p class="hero-sub">
+          We’ll study your audience, find ideas that fit, plan your calendar
+          and write ready-to-post scripts and captions.
+        </p>
+
+        <p class="hero-label">How many posts?</p>
+        <div class="seg">
           <button
-            class="btn btn-primary"
-            (click)="runResearch()"
-            [disabled]="!!busy">
-            {{ busy === 'research' ? 'Researching...' : (c.research ? '↻ Re-run research' : '✧ Run research') }}
+            type="button"
+            class="seg-btn"
+            *ngFor="let n of countOptions"
+            [class.on]="postsCount === n"
+            (click)="postsCount = n">
+            {{ n }}
           </button>
         </div>
 
-        <p class="muted small-note">
-          Agents use AI knowledge of your niche, not live Instagram data.
-          Assumptions are listed in the report.
-        </p>
+        <div class="hero-actions">
+          <button
+            class="btn btn-light btn-lg"
+            (click)="autopilot()"
+            [disabled]="!!busy">
+            Create my content →
+          </button>
+        </div>
 
-        <div class="result-view" *ngIf="c.research as r">
-          <section class="result-section">
-            <h3>Niche summary</h3>
-            <p>{{ r.niche_summary }}</p>
+        <p class="hero-hint" *ngIf="c.ideas.length">
+          Want to choose the idea yourself? Open the Ideas tab below.
+        </p>
+      </section>
+
+      <!-- ============ TABS ============ -->
+      <nav class="tabs" *ngIf="c.research">
+        <button
+          type="button"
+          class="tab"
+          *ngFor="let t of tabs; let i = index"
+          [class.active]="view === t.key"
+          [class.done]="i < stageIndex(c.stage)"
+          [disabled]="i > stageIndex(c.stage)"
+          (click)="view = t.key">
+          <span class="tab-num">{{ i < stageIndex(c.stage) ? '✓' : i + 1 }}</span>
+          {{ t.label }}
+        </button>
+      </nav>
+
+      <!-- ============ 1. AUDIENCE ============ -->
+      <ng-container *ngIf="view === 'research'">
+        <ng-container *ngIf="c.research as r">
+
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Who you’re talking to</h2>
+              <p class="muted">A quick read on your audience and what works in your niche.</p>
+            </div>
+
+            <button
+              type="button"
+              class="btn btn-secondary"
+              (click)="refreshAll()"
+              [disabled]="!!busy">
+              Refresh
+            </button>
+          </div>
+
+          <section class="panel lead-panel">
+            <p class="lead">{{ r.niche_summary }}</p>
           </section>
 
-          <div class="result-grid">
+          <div class="result-grid gap-top">
             <section class="result-section">
-              <h3>Audience</h3>
+              <h3>Your audience</h3>
               <p>{{ r.audience_profile.who }}</p>
-              <p class="muted">Most active: {{ r.audience_profile.active_times }}</p>
-              <span class="lbl">PAIN POINTS</span>
+              <p class="muted" *ngIf="r.audience_profile.active_times">
+                Most active: {{ r.audience_profile.active_times }}
+              </p>
+            </section>
+
+            <section class="result-section">
+              <h3>What they struggle with</h3>
               <ul><li *ngFor="let x of r.audience_profile.pain_points">{{ x }}</li></ul>
-              <span class="lbl">MOTIVATIONS</span>
+            </section>
+
+            <section class="result-section">
+              <h3>What they want</h3>
               <ul><li *ngFor="let x of r.audience_profile.motivations">{{ x }}</li></ul>
             </section>
 
             <section class="result-section">
-              <h3>Trending angles</h3>
+              <h3>Gaps you can own</h3>
+              <ul><li *ngFor="let x of r.content_gaps">{{ x }}</li></ul>
+            </section>
+
+            <section class="result-section">
+              <h3>What’s working</h3>
               <ul>
                 <li *ngFor="let t of r.trending_angles">
                   <strong>{{ t.angle }}</strong> - {{ t.why_it_works }}
@@ -172,7 +171,16 @@ import { formatDate } from '../../core/utils';
             </section>
 
             <section class="result-section">
-              <h3>Content pillars</h3>
+              <h3>Formats that win</h3>
+              <ul><li *ngFor="let x of r.winning_formats">{{ x }}</li></ul>
+            </section>
+          </div>
+
+          <details class="more panel gap-top">
+            <summary>More details</summary>
+
+            <section class="result-section">
+              <h3>Content themes</h3>
               <ul>
                 <li *ngFor="let p of r.content_pillars">
                   <strong>{{ p.pillar }}</strong> - {{ p.description }}
@@ -181,278 +189,289 @@ import { formatDate } from '../../core/utils';
             </section>
 
             <section class="result-section">
-              <h3>Winning formats</h3>
-              <ul><li *ngFor="let x of r.winning_formats">{{ x }}</li></ul>
-            </section>
-
-            <section class="result-section">
-              <h3>Competitor patterns</h3>
+              <h3>What others in your niche do</h3>
               <ul><li *ngFor="let x of r.competitor_patterns">{{ x }}</li></ul>
             </section>
 
             <section class="result-section">
-              <h3>Content gaps</h3>
-              <ul><li *ngFor="let x of r.content_gaps">{{ x }}</li></ul>
-            </section>
-
-            <section class="result-section">
-              <h3>Risks</h3>
+              <h3>Things to watch out for</h3>
               <ul><li *ngFor="let x of r.risks">{{ x }}</li></ul>
             </section>
 
             <section class="result-section">
-              <h3>Assumptions</h3>
+              <h3>Assumptions we made</h3>
+              <p class="muted">
+                This is based on AI knowledge of your niche, not live Instagram data.
+              </p>
               <ul><li *ngFor="let x of r.assumptions">{{ x }}</li></ul>
             </section>
-          </div>
-        </div>
-      </section>
+          </details>
 
-      <!-- ============ 2. CHOOSE ============ -->
-      <section class="panel" *ngIf="view === 'choose'">
-        <div class="section-heading">
+        </ng-container>
+      </ng-container>
+
+      <!-- ============ 2. IDEAS ============ -->
+      <ng-container *ngIf="view === 'choose'">
+        <div class="section-head">
           <div>
-            <p class="eyebrow">STEP 2 · CHOOSE</p>
-            <h2>Pick the idea to run with</h2>
+            <h2 class="section-title">Pick your idea</h2>
             <p class="muted">
-              Ideas are scored by the Ideation Agent. Pick one yourself or let
-              the Strategist take the top-scoring idea.
+              We scored each idea for your goal and audience. The best match is
+              chosen for you, but you can switch anytime.
             </p>
           </div>
-
-          <button
-            class="btn btn-secondary"
-            (click)="choose(null)"
-            [disabled]="!!busy || !c.ideas.length">
-            {{ busy === 'choose:auto' ? 'Choosing...' : '★ Let the agent choose' }}
-          </button>
         </div>
 
-        <p class="muted" *ngIf="!c.ideas.length">Run research first to get ideas.</p>
+        <p class="muted" *ngIf="!c.ideas.length">
+          Create your content plan first to see ideas.
+        </p>
 
         <div class="ideas-grid">
           <article
             class="panel idea-card"
-            *ngFor="let idea of c.ideas"
+            *ngFor="let idea of visibleIdeas(c)"
             [class.picked]="idea.id === c.chosen_idea_id">
 
-            <span class="idea-number">SCORE {{ idea.score }}/100</span>
-            <span class="badge" *ngIf="idea.id === c.recommended_idea_id">★ Recommended</span>
-            <span class="badge ok" *ngIf="idea.id === c.chosen_idea_id">✓ Chosen</span>
+            <div class="badge-row">
+              <span class="badge" *ngIf="idea.id === c.recommended_idea_id">Best match</span>
+              <span class="badge ok" *ngIf="idea.id === c.chosen_idea_id">✓ Selected</span>
+              <span class="match">{{ idea.score }}% match</span>
+            </div>
 
             <h3>{{ idea.title }}</h3>
+            <p class="idea-hook">“{{ idea.hook }}”</p>
+            <p class="muted">{{ idea.concept }}</p>
 
-            <div class="idea-part"><small>HOOK</small><p>{{ idea.hook }}</p></div>
-            <div class="idea-part"><small>CONCEPT</small><p>{{ idea.concept }}</p></div>
-            <div class="idea-part"><small>FORMAT</small><p>{{ idea.format }}</p></div>
-            <div class="idea-part"><small>CALL TO ACTION</small><p>{{ idea.cta }}</p></div>
-            <div class="idea-part"><small>WHY THIS SCORE</small><p>{{ idea.reasoning }}</p></div>
+            <div class="tag-row" *ngIf="idea.format">
+              <span class="tag">{{ idea.format }}</span>
+            </div>
 
             <button
+              type="button"
               class="btn"
               [class.btn-primary]="idea.id !== c.chosen_idea_id"
               [class.btn-secondary]="idea.id === c.chosen_idea_id"
-              (click)="choose(idea.id)"
+              (click)="useIdea(idea.id)"
               [disabled]="!!busy || idea.id === c.chosen_idea_id">
-              {{ idea.id === c.chosen_idea_id ? 'Chosen' : 'Choose this idea' }}
+              {{ idea.id === c.chosen_idea_id ? 'Selected' : 'Use this idea' }}
             </button>
           </article>
         </div>
-      </section>
 
-      <!-- ============ 3. PLAN ============ -->
-      <section class="panel" *ngIf="view === 'plan'">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">STEP 3 · PLAN</p>
-            <h2>Planner Agent</h2>
-            <p class="muted">Turns the chosen idea into a content calendar.</p>
-          </div>
-
-          <div class="button-row">
-            <select [(ngModel)]="postsCount" style="width:auto">
-              <option *ngFor="let n of countOptions" [ngValue]="n">{{ n }} posts</option>
-            </select>
-
-            <button
-              class="btn btn-primary"
-              (click)="buildPlan()"
-              [disabled]="!!busy">
-              {{ busy === 'plan' ? 'Planning...' : (c.plan ? '↻ Rebuild plan' : '✧ Build plan') }}
-            </button>
-          </div>
+        <div class="toolbar" *ngIf="c.ideas.length > 3">
+          <button type="button" class="link-btn" (click)="showAllIdeas = !showAllIdeas">
+            {{ showAllIdeas ? 'Show fewer ideas' : 'Show all ' + c.ideas.length + ' ideas' }}
+          </button>
         </div>
+      </ng-container>
 
+      <!-- ============ 3. CALENDAR ============ -->
+      <ng-container *ngIf="view === 'plan'">
         <ng-container *ngIf="c.plan as p">
-          <section class="result-section">
-            <h3>{{ p.theme }}</h3>
-            <p>{{ p.strategy }}</p>
-            <p class="muted">Cadence: {{ p.posting_frequency }}</p>
-          </section>
 
-          <div class="ideas-grid">
-            <article class="panel idea-card" *ngFor="let item of p.items">
-              <span class="idea-number">DAY {{ item.day }} · {{ item.format }}</span>
-              <h3>{{ item.title }}</h3>
-              <div class="idea-part"><small>ANGLE</small><p>{{ item.angle }}</p></div>
-              <div class="idea-part"><small>OBJECTIVE</small><p>{{ item.objective }}</p></div>
-              <div class="idea-part"><small>BEST TIME</small><p>{{ item.best_time }}</p></div>
-              <div class="idea-part"><small>PILLAR</small><p>{{ item.pillar }}</p></div>
-            </article>
-          </div>
-        </ng-container>
-      </section>
-
-      <!-- ============ 4. CREATE ============ -->
-      <section class="panel" *ngIf="view === 'create'">
-        <div class="section-heading">
-          <div>
-            <p class="eyebrow">STEP 4 · CREATE</p>
-            <h2>Creative Agent</h2>
-            <p class="muted">
-              Scripts, captions, hashtags, shot lists and AI image prompts for
-              every post. Edit anything, shoot the Reels and post them on
-              Instagram yourself.
-            </p>
-          </div>
-
-          <div class="button-row">
-            <button
-              class="btn btn-primary"
-              (click)="createCreatives()"
-              [disabled]="!!busy">
-              {{ busy === 'create' ? 'Creating...' : (c.posts.length ? '↻ Regenerate all' : '✧ Generate creatives') }}
-            </button>
-
-            <button
-              class="btn btn-secondary"
-              *ngIf="c.posts.length"
-              (click)="view = 'monitor'">
-              Go to Monitor →
-            </button>
-          </div>
-        </div>
-
-        <article class="panel post-card" *ngFor="let post of c.posts">
-          <div class="section-heading">
+          <div class="section-head">
             <div>
-              <span class="idea-number">DAY {{ post.day }} · {{ post.format }}</span>
-              <h3>{{ post.title }}</h3>
+              <h2 class="section-title">{{ p.theme || 'Your content calendar' }}</h2>
+              <p class="muted">{{ p.strategy }}</p>
             </div>
           </div>
 
-          <label>Script</label>
-          <textarea rows="7" [(ngModel)]="post.creative.script"></textarea>
+          <section class="panel">
+            <div class="cal-row" *ngFor="let item of p.items">
+              <div class="day-pill">
+                <span>DAY</span>
+                <strong>{{ item.day }}</strong>
+              </div>
 
-          <div class="result-grid gap-top">
-            <section class="result-section">
-              <h3>On-screen text</h3>
-              <ul><li *ngFor="let t of post.creative.on_screen_text">{{ t }}</li></ul>
-            </section>
+              <div class="cal-body">
+                <h3>{{ item.title }}</h3>
+                <p class="muted">{{ item.angle }}</p>
 
-            <section class="result-section">
-              <h3>Shot list</h3>
-              <ul><li *ngFor="let t of post.creative.shot_list">{{ t }}</li></ul>
-            </section>
+                <div class="tag-row">
+                  <span class="tag" *ngIf="item.format">{{ item.format }}</span>
+                  <span class="tag" *ngIf="item.best_time">{{ item.best_time }}</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div class="toolbar">
+            <span class="muted" *ngIf="p.posting_frequency">
+              Suggested rhythm: {{ p.posting_frequency }}
+            </span>
+
+            <div class="seg light">
+              <button
+                type="button"
+                class="seg-btn"
+                *ngFor="let n of countOptions"
+                [class.on]="postsCount === n"
+                (click)="postsCount = n">
+                {{ n }}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="btn btn-secondary"
+              (click)="rebuildCalendar()"
+              [disabled]="!!busy">
+              Rebuild with {{ postsCount }} posts
+            </button>
           </div>
 
-          <label>Caption</label>
-          <textarea rows="4" [(ngModel)]="post.creative.caption"></textarea>
+        </ng-container>
+      </ng-container>
 
-          <label>Hashtags</label>
-          <input [(ngModel)]="tags[post.id]">
+      <!-- ============ 4. POSTS ============ -->
+      <ng-container *ngIf="view === 'create'">
 
-          <p class="muted">
-            Cover text: {{ post.creative.cover_text }} ·
-            Audio: {{ post.creative.audio_suggestion }}
-          </p>
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Your posts</h2>
+            <p class="muted">Edit anything, copy it, and post. Tap a post to open it.</p>
+          </div>
 
-          <label>AI image prompt (cover / thumbnail)</label>
-          <textarea rows="3" [(ngModel)]="post.creative.image_prompt"></textarea>
+          <button
+            type="button"
+            class="btn btn-ghost"
+            (click)="rewriteAll()"
+            [disabled]="!!busy">
+            Rewrite all
+          </button>
+        </div>
 
-          <div class="button-row">
-            <button class="btn btn-secondary" (click)="copy(post.creative.image_prompt, post.id + ':img')">
-              {{ copiedKey === post.id + ':img' ? 'Copied!' : 'Copy image prompt' }}
-            </button>
+        <article
+          class="acc"
+          *ngFor="let post of c.posts; let i = index"
+          [class.open]="isOpen(openPost, post.id, i)">
 
-            <button class="btn btn-secondary" (click)="copyPost(post)">
-              {{ copiedKey === post.id + ':post' ? 'Copied!' : 'Copy caption + hashtags' }}
-            </button>
+          <button
+            type="button"
+            class="acc-head"
+            (click)="openPost = toggleId(openPost, post.id, i)">
+            <span class="day-pill small">
+              <span>DAY</span>
+              <strong>{{ post.day }}</strong>
+            </span>
 
-            <button
-              class="btn btn-primary"
-              (click)="saveEdits(post)"
-              [disabled]="!!busy">
-              {{ busy === 'save:' + post.id ? 'Saving...' : 'Save edits' }}
-            </button>
+            <span class="acc-title">
+              <strong>{{ post.title }}</strong>
+              <small class="muted">{{ post.format }}</small>
+            </span>
 
-            <button
-              class="btn btn-secondary"
-              (click)="regenerate(post)"
-              [disabled]="!!busy">
-              {{ busy === 'regen:' + post.id ? 'Regenerating...' : '↻ Regenerate' }}
-            </button>
+            <svg class="ico chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
 
-            <span class="success-message" *ngIf="savedKey === post.id">Saved!</span>
+          <div class="acc-body" *ngIf="isOpen(openPost, post.id, i)">
+
+            <label>What to say</label>
+            <textarea rows="6" [(ngModel)]="post.creative.script"></textarea>
+
+            <label>Caption</label>
+            <textarea rows="4" [(ngModel)]="post.creative.caption"></textarea>
+
+            <label>Hashtags</label>
+            <input [(ngModel)]="tags[post.id]">
+
+            <details class="more">
+              <summary>Filming guide</summary>
+
+              <section class="result-section" *ngIf="post.creative.shot_list.length">
+                <h3>Shots</h3>
+                <ul><li *ngFor="let t of post.creative.shot_list">{{ t }}</li></ul>
+              </section>
+
+              <section class="result-section" *ngIf="post.creative.on_screen_text.length">
+                <h3>Text on screen</h3>
+                <ul><li *ngFor="let t of post.creative.on_screen_text">{{ t }}</li></ul>
+              </section>
+
+              <section class="result-section" *ngIf="post.creative.cover_text || post.creative.audio_suggestion">
+                <h3>Extras</h3>
+                <p *ngIf="post.creative.cover_text">Cover text: {{ post.creative.cover_text }}</p>
+                <p *ngIf="post.creative.audio_suggestion">Audio: {{ post.creative.audio_suggestion }}</p>
+              </section>
+            </details>
+
+            <details class="more">
+              <summary>Cover image prompt</summary>
+
+              <textarea rows="3" [(ngModel)]="post.creative.image_prompt"></textarea>
+
+              <div class="acc-actions">
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  (click)="copy(post.creative.image_prompt, post.id + ':img')">
+                  {{ copiedKey === post.id + ':img' ? 'Copied!' : 'Copy prompt' }}
+                </button>
+              </div>
+            </details>
+
+            <div class="acc-actions">
+              <button
+                type="button"
+                class="btn btn-primary"
+                (click)="copyPost(post)">
+                {{ copiedKey === post.id + ':post' ? 'Copied!' : 'Copy caption + hashtags' }}
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-secondary"
+                (click)="saveEdits(post)"
+                [disabled]="!!busy">
+                {{ busy === 'save:' + post.id ? 'Saving...' : 'Save changes' }}
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-ghost"
+                (click)="regenerate(post)"
+                [disabled]="!!busy">
+                {{ busy === 'regen:' + post.id ? 'Rewriting...' : 'Rewrite this post' }}
+              </button>
+
+              <span class="success-message" *ngIf="savedKey === post.id">Saved!</span>
+            </div>
+
           </div>
         </article>
-      </section>
 
-      <!-- ============ 5. MONITOR ============ -->
-      <section class="panel" *ngIf="view === 'monitor'">
-        <div class="section-heading">
+        <div class="toolbar" *ngIf="c.posts.length">
+          <button type="button" class="btn btn-secondary" (click)="view = 'monitor'">
+            Posted them? See your results →
+          </button>
+        </div>
+
+      </ng-container>
+
+      <!-- ============ 5. RESULTS ============ -->
+      <ng-container *ngIf="view === 'monitor'">
+
+        <div class="section-head">
           <div>
-            <p class="eyebrow">STEP 5 · MONITOR</p>
-            <h2>Monitor Agent</h2>
+            <h2 class="section-title">How did it go?</h2>
             <p class="muted">
-              After posting on Instagram, enter each post's numbers from
-              Instagram Insights, then run the Monitor Agent.
+              Posted your Reels? Add the numbers from Instagram Insights and
+              we’ll tell you what worked.
             </p>
           </div>
 
           <button
+            type="button"
             class="btn btn-primary"
             (click)="runMonitor()"
             [disabled]="!!busy">
-            {{ busy === 'monitor' ? 'Analysing...' : '✧ Run Monitor Agent' }}
+            {{ busy === 'monitor' ? 'Analysing...' : 'Get my results' }}
           </button>
         </div>
 
-        <p class="muted small-note">
-          Posts with no views or reach are skipped by the Monitor Agent.
-        </p>
-
-        <div class="video-metrics-list">
-          <article class="panel" *ngFor="let post of c.posts">
-            <div class="metrics-card-header">
-              <div>
-                <h2>Day {{ post.day }} · {{ post.title }}</h2>
-              </div>
-              <span class="engagement-pill">{{ post.engagement_rate }}% engagement</span>
-            </div>
-
-            <div class="metrics-input-grid">
-              <div *ngFor="let f of metricFields">
-                <label>{{ f.label }}</label>
-                <input type="number" min="0" [(ngModel)]="post.metrics[f.key]">
-              </div>
-            </div>
-
-            <div class="metrics-card-footer">
-              <span class="success-message" *ngIf="savedKey === post.id">Metrics saved!</span>
-              <button
-                class="btn btn-secondary"
-                (click)="saveMetrics(post)"
-                [disabled]="!!busy">
-                {{ busy === 'metrics:' + post.id ? 'Saving...' : 'Save metrics' }}
-              </button>
-            </div>
-          </article>
-        </div>
-
-        <div class="result-view gap-top" *ngIf="c.monitor as m">
+        <!-- Report -->
+        <div class="result-view" *ngIf="c.monitor as m">
           <div class="score-card">
-            <p class="muted">Campaign performance score</p>
+            <p class="muted">Campaign score</p>
             <h2>{{ m.overall_score }}/100</h2>
             <div class="score-track">
               <div class="score-fill" [style.width.%]="m.overall_score"></div>
@@ -460,9 +479,13 @@ import { formatDate } from '../../core/utils';
           </div>
 
           <section class="result-section">
-            <h3>Summary</h3>
+            <h3>The short version</h3>
             <p>{{ m.summary }}</p>
-            <p class="muted">Best: {{ m.top_post }} · Weakest: {{ m.weak_post }}</p>
+            <p class="muted" *ngIf="m.top_post || m.weak_post">
+              <span *ngIf="m.top_post">Best: {{ m.top_post }}</span>
+              <span *ngIf="m.top_post && m.weak_post"> · </span>
+              <span *ngIf="m.weak_post">Weakest: {{ m.weak_post }}</span>
+            </p>
           </section>
 
           <div class="result-grid">
@@ -472,28 +495,18 @@ import { formatDate } from '../../core/utils';
             </section>
 
             <section class="result-section">
-              <h3>What didn't work</h3>
+              <h3>What to improve</h3>
               <ul><li *ngFor="let x of m.what_didnt_work">{{ x }}</li></ul>
-            </section>
-
-            <section class="result-section">
-              <h3>Audience signals</h3>
-              <ul><li *ngFor="let x of m.audience_signals">{{ x }}</li></ul>
-            </section>
-
-            <section class="result-section">
-              <h3>Optimizations</h3>
-              <ul><li *ngFor="let x of m.optimizations">{{ x }}</li></ul>
             </section>
           </div>
 
           <section class="result-section">
-            <h3>Next actions</h3>
+            <h3>Do this next</h3>
             <ul><li *ngFor="let x of m.next_actions">{{ x }}</li></ul>
           </section>
 
           <section class="result-section">
-            <h3>Ideas for the next cycle</h3>
+            <h3>Ideas for your next round</h3>
             <ul>
               <li *ngFor="let i of m.next_cycle_ideas">
                 <strong>{{ i.title }}</strong> - {{ i.hook }}
@@ -501,33 +514,88 @@ import { formatDate } from '../../core/utils';
               </li>
             </ul>
           </section>
+
+          <details class="more panel">
+            <summary>More insights</summary>
+
+            <section class="result-section">
+              <h3>What your audience is telling you</h3>
+              <ul><li *ngFor="let x of m.audience_signals">{{ x }}</li></ul>
+            </section>
+
+            <section class="result-section">
+              <h3>Ways to optimise</h3>
+              <ul><li *ngFor="let x of m.optimizations">{{ x }}</li></ul>
+            </section>
+          </details>
         </div>
-      </section>
 
-      <!-- ============ AGENT LOG ============ -->
-      <section class="panel result-panel" *ngIf="log.length">
-        <div class="section-heading">
-          <h2>Agent activity</h2>
-        </div>
+        <!-- Numbers -->
+        <h2 class="section-title gap-top">Your numbers</h2>
+        <p class="muted">Open a post and fill in what Instagram shows.</p>
 
-        <div class="recent-list">
-          <div class="recent-item" *ngFor="let e of log">
-            <div class="video-icon">⚙</div>
+        <article
+          class="acc"
+          *ngFor="let post of c.posts; let i = index"
+          [class.open]="isOpen(openMetric, post.id, i)">
 
-            <div class="recent-info">
-              <strong>{{ e.agent }}</strong>
-              <small>{{ e.action }} · {{ formatDate(e.at) }}</small>
+          <button
+            type="button"
+            class="acc-head"
+            (click)="openMetric = toggleId(openMetric, post.id, i)">
+            <span class="day-pill small">
+              <span>DAY</span>
+              <strong>{{ post.day }}</strong>
+            </span>
+
+            <span class="acc-title">
+              <strong>{{ post.title }}</strong>
+              <small class="muted">{{ post.engagement_rate }}% engagement</small>
+            </span>
+
+            <svg class="ico chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+
+          <div class="acc-body" *ngIf="isOpen(openMetric, post.id, i)">
+            <div class="metrics-input-grid gap-top">
+              <div *ngFor="let f of metricFields">
+                <label>{{ f.label }}</label>
+                <input type="number" min="0" [(ngModel)]="post.metrics[f.key]">
+              </div>
             </div>
 
-            <div class="recent-views" *ngIf="e.seconds">{{ e.seconds }}s</div>
+            <div class="acc-actions">
+              <button
+                type="button"
+                class="btn btn-secondary"
+                (click)="saveMetrics(post)"
+                [disabled]="!!busy">
+                {{ busy === 'metrics:' + post.id ? 'Saving...' : 'Save numbers' }}
+              </button>
+
+              <span class="success-message" *ngIf="savedKey === post.id">Saved!</span>
+            </div>
+          </div>
+        </article>
+
+      </ng-container>
+
+      <!-- ============ BEHIND THE SCENES ============ -->
+      <details class="more panel gap-top" *ngIf="log.length">
+        <summary>Behind the scenes</summary>
+
+        <div>
+          <div class="log-line" *ngFor="let e of log">
+            <span><strong>{{ e.agent }}</strong> · {{ e.action }}</span>
+            <span class="muted">{{ formatDate(e.at) }}<span *ngIf="e.seconds"> · {{ e.seconds }}s</span></span>
           </div>
         </div>
-      </section>
+      </details>
 
     </ng-container>
 
     <ng-template #loadingTpl>
-      <p class="muted" *ngIf="!loadError">Loading campaign...</p>
+      <p class="muted" *ngIf="!loadError">Loading your plan...</p>
       <p class="error-message" *ngIf="loadError">{{ loadError }}</p>
     </ng-template>
   `
@@ -542,7 +610,7 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
   error = '';
   loadError = '';
 
-  postsCount = 7;
+  postsCount = 5;
   countOptions = [3, 5, 7, 10];
 
   tags: Record<string, string> = {};
@@ -550,27 +618,31 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
   copiedKey = '';
   savedKey = '';
 
+  openPost = '';
+  openMetric = '';
+  showAllIdeas = false;
+
   formatDate = formatDate;
 
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private destroyed = false;
 
-  stages: { key: Stage; label: string; agent: string }[] = [
-    { key: 'research', label: 'Research', agent: 'Research + Ideation' },
-    { key: 'choose', label: 'Choose', agent: 'You or Strategist' },
-    { key: 'plan', label: 'Plan', agent: 'Planner Agent' },
-    { key: 'create', label: 'Create', agent: 'Creative Agent' },
-    { key: 'monitor', label: 'Monitor', agent: 'Monitor Agent' }
+  tabs: { key: Stage; label: string }[] = [
+    { key: 'research', label: 'Audience' },
+    { key: 'choose', label: 'Ideas' },
+    { key: 'plan', label: 'Calendar' },
+    { key: 'create', label: 'Posts' },
+    { key: 'monitor', label: 'Results' }
   ];
 
   metricFields: { key: keyof Metrics; label: string }[] = [
     { key: 'views', label: 'Views' },
+    { key: 'reach', label: 'Reach' },
     { key: 'likes', label: 'Likes' },
     { key: 'comments', label: 'Comments' },
     { key: 'shares', label: 'Shares' },
     { key: 'saves', label: 'Saves' },
-    { key: 'reach', label: 'Reach' },
-    { key: 'followers_gained', label: 'Followers gained' }
+    { key: 'followers_gained', label: 'New followers' }
   ];
 
   constructor(
@@ -585,13 +657,13 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
       next: campaign => {
         this.setCampaign(campaign, true);
 
-        // If the page was reloaded while agents were running, resume polling.
+        // If the page was reloaded while the work was running, resume.
         if (campaign.job?.status === 'running') {
           this.busy = 'resume';
-          this.waitForJob(campaign, c => this.view = c.stage, true);
+          this.waitForJob(campaign, c => this.view = this.landingView(c), true);
         }
       },
-      error: () => this.loadError = 'Campaign not found.'
+      error: () => this.loadError = 'Content plan not found.'
     });
   }
 
@@ -604,9 +676,59 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
     return this.campaign?.id ?? '';
   }
 
+  // ---------- helpers for the template ----------
+
   stageIndex(stage: Stage): number {
-    return this.stages.findIndex(s => s.key === stage);
+    return this.tabs.findIndex(t => t.key === stage);
   }
+
+  get isBuilding(): boolean {
+    return ['autopilot', 'resume', 'research', 'plan', 'create']
+      .includes(this.busy);
+  }
+
+  get workingText(): string {
+    if (this.busy === 'monitor') return 'Analysing your results…';
+    if (this.busy.startsWith('regen:')) return 'Rewriting this post…';
+    return '';
+  }
+
+  buildSteps(c: Campaign): { label: string; done: boolean; active: boolean }[] {
+    const steps = [
+      { label: 'Studying your audience', done: !!c.research },
+      { label: 'Finding ideas that fit', done: c.ideas.length > 0 },
+      { label: 'Planning your calendar', done: !!c.plan },
+      { label: 'Writing your posts', done: c.posts.length > 0 }
+    ];
+
+    const first = steps.findIndex(s => !s.done);
+
+    return steps.map((s, i) => ({ ...s, active: i === first }));
+  }
+
+  visibleIdeas(c: Campaign): Idea[] {
+    if (this.showAllIdeas) return c.ideas;
+
+    const top = c.ideas.slice(0, 3);
+    const chosen = c.ideas.find(i => i.id === c.chosen_idea_id);
+
+    return chosen && !top.includes(chosen) ? [...top, chosen] : top;
+  }
+
+  // First item is open by default until the user picks something.
+  isOpen(current: string, id: string, index: number): boolean {
+    return current ? current === id : index === 0;
+  }
+
+  toggleId(current: string, id: string, index: number): string {
+    return this.isOpen(current, id, index) ? '__none' : id;
+  }
+
+  private landingView(c: Campaign): Stage {
+    return c.posts.length ? 'create' : c.stage;
+  }
+
+  // ---------- internals ----------
 
   private errorText(err: any, fallback: string): string {
     return typeof err?.error?.detail === 'string'
@@ -614,14 +736,20 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
       : fallback;
   }
 
-  // Re-running earlier steps wipes the posts, and the metrics with them.
+  // Re-running earlier steps replaces the posts (and any numbers entered).
   private confirmReset(): boolean {
-    const hasData = this.campaign?.posts.some(
+    const posts = this.campaign?.posts ?? [];
+
+    if (!posts.length) return true;
+
+    const hasData = posts.some(
       p => p.metrics.views || p.metrics.reach
     );
 
-    return !hasData || confirm(
-      'This will erase the current posts and the metrics you entered. Continue?'
+    return confirm(
+      hasData
+        ? 'This will replace your posts and erase the numbers you entered. Continue?'
+        : 'This will replace your current posts. Continue?'
     );
   }
 
@@ -635,7 +763,7 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
     }
 
     if (jump) {
-      this.view = campaign.stage;
+      this.view = this.landingView(campaign);
     }
   }
 
@@ -662,7 +790,7 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
     });
   }
 
-  // If the backend job is running, check every 3 seconds until it finishes.
+  // If a background job is running, check every 3 seconds until it ends.
   private waitForJob(
     c: Campaign,
     onSuccess: (campaign: Campaign) => void,
@@ -690,56 +818,59 @@ export class CampaignDetailComponent implements OnInit, OnDestroy {
     this.busy = '';
 
     if (started && c.job?.status === 'error') {
-      this.error = c.job.error || 'The agents failed. Please try again.';
+      this.error = c.job.error || 'Something went wrong. Please try again.';
     } else {
       onSuccess(c);
     }
   }
 
-  // ---------- pipeline actions ----------
+  // ---------- actions ----------
 
-  runResearch(): void {
-    if (!this.confirmReset()) return;
-
-    this.run('research', this.api.runResearch(this.id), c => {
-      this.view = c.stage;
-    });
-  }
-
-  choose(ideaId: string | null): void {
-    if (!this.confirmReset()) return;
-
+  // One click: runs every missing step up to the finished posts.
+  autopilot(): void {
     this.run(
-      ideaId ? 'choose:' + ideaId : 'choose:auto',
-      this.api.chooseIdea(this.id, ideaId),
-      c => this.view = c.stage
+      'autopilot',
+      this.api.autopilot(this.id, this.postsCount),
+      () => this.view = 'create'
     );
   }
 
-  buildPlan(): void {
+  useIdea(ideaId: string): void {
+    if (!this.confirmReset()) return;
+
+    this.run(
+      'choose:' + ideaId,
+      this.api.chooseIdea(this.id, ideaId),
+      () => this.autopilot()
+    );
+  }
+
+  refreshAll(): void {
+    if (!this.confirmReset()) return;
+
+    this.run(
+      'research',
+      this.api.runResearch(this.id),
+      () => this.autopilot()
+    );
+  }
+
+  rebuildCalendar(): void {
     if (!this.confirmReset()) return;
 
     this.run(
       'plan',
       this.api.buildPlan(this.id, this.postsCount),
-      c => this.view = c.stage
+      () => this.autopilot()
     );
   }
 
-  createCreatives(): void {
+  rewriteAll(): void {
     if (!this.confirmReset()) return;
 
     this.run(
       'create',
       this.api.createCreatives(this.id),
-      () => this.view = 'create'
-    );
-  }
-
-  autopilot(): void {
-    this.run(
-      'autopilot',
-      this.api.autopilot(this.id, this.postsCount),
       () => this.view = 'create'
     );
   }

@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { Summary, Video } from '../../core/models';
 import { ChartComponent } from '../../shared/chart.component';
 import { formatNumber, formatDate } from '../../core/utils';
@@ -14,62 +15,55 @@ import { formatNumber, formatDate } from '../../core/utils';
   template: `
     <div class="page-header">
       <div>
-        <p class="eyebrow">OVERVIEW</p>
-        <h1>Dashboard</h1>
-        <p class="muted">Your Instagram content performance at a glance.</p>
+        <p class="eyebrow">Welcome back</p>
+        <h1>{{ greeting }}<span *ngIf="firstName">, {{ firstName }}</span></h1>
+        <p class="muted">Here’s how your content is doing.</p>
       </div>
-
-      <a routerLink="/upload" class="btn btn-primary">
-        + Upload Reel
-      </a>
     </div>
+
+    <section class="hero compact">
+      <p class="hero-eyebrow">NEXT UP</p>
+      <h2 class="hero-title">Plan your next batch of Reels</h2>
+      <p class="hero-sub">
+        Tell us what you post about. We’ll find the ideas and write the
+        scripts and captions for you.
+      </p>
+      <a routerLink="/campaigns" class="btn btn-light btn-lg">
+        Create a content plan →
+      </a>
+    </section>
 
     <div class="stats-grid" *ngIf="summary">
 
       <div class="stat-card">
-        <span class="stat-label">Total Reels</span>
+        <span class="stat-label">Reels tracked</span>
         <strong>{{ formatNumber(summary.videos) }}</strong>
-        <small>Uploaded videos</small>
       </div>
 
       <div class="stat-card">
-        <span class="stat-label">Total Views</span>
+        <span class="stat-label">Total views</span>
         <strong>{{ formatNumber(summary.views) }}</strong>
-        <small>Across your Reels</small>
       </div>
 
       <div class="stat-card">
-        <span class="stat-label">Total Likes</span>
-        <strong>{{ formatNumber(summary.likes) }}</strong>
-        <small>Audience interactions</small>
-      </div>
-
-      <div class="stat-card">
-        <span class="stat-label">Engagement Rate</span>
+        <span class="stat-label">Engagement</span>
         <strong>{{ summary.engagement_rate }}%</strong>
-        <small>Overall engagement</small>
+        <small>Likes, comments, shares and saves</small>
       </div>
 
       <div class="stat-card">
-        <span class="stat-label">Total Reach</span>
-        <strong>{{ formatNumber(summary.reach) }}</strong>
-        <small>Accounts reached</small>
-      </div>
-
-      <div class="stat-card">
-        <span class="stat-label">Followers Gained</span>
+        <span class="stat-label">New followers</span>
         <strong>{{ formatNumber(summary.followers_gained) }}</strong>
-        <small>From your Reels</small>
       </div>
 
     </div>
 
-    <div class="content-grid">
+    <div class="content-grid" *ngIf="videos.length">
       <section class="panel chart-panel">
         <div class="section-heading">
           <div>
-            <h2>Content performance</h2>
-            <p class="muted">Views across your uploaded Reels</p>
+            <h2>Views per Reel</h2>
+            <p class="muted">Your latest uploads</p>
           </div>
         </div>
 
@@ -85,15 +79,9 @@ import { formatNumber, formatDate } from '../../core/utils';
         <div class="section-heading">
           <div>
             <h2>Recent Reels</h2>
-            <p class="muted">Your latest uploads</p>
           </div>
 
-          <a routerLink="/metrics" class="text-link">View all</a>
-        </div>
-
-        <div *ngIf="videos.length === 0" class="empty-state">
-          <p>No Reels uploaded yet.</p>
-          <a routerLink="/upload" class="text-link">Upload your first Reel</a>
+          <a routerLink="/metrics" class="text-link">Add numbers</a>
         </div>
 
         <div class="recent-list">
@@ -113,20 +101,30 @@ import { formatNumber, formatDate } from '../../core/utils';
       </section>
     </div>
 
+    <div class="empty-state panel" *ngIf="!videos.length">
+      <h3>No Reels yet</h3>
+      <p>Upload a Reel and add its numbers to see how it performs.</p>
+      <a routerLink="/upload" class="btn btn-secondary">Upload your first Reel</a>
+    </div>
+
     <div class="quick-actions">
       <a routerLink="/analysis" class="quick-action">
-        <span>✧</span>
+        <span>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>
+        </span>
         <div>
-          <strong>Analyse your content</strong>
-          <small>Understand what's working and what isn't.</small>
+          <strong>Get feedback on a Reel</strong>
+          <small>See what worked and what to improve.</small>
         </div>
       </a>
 
       <a routerLink="/ideas" class="quick-action">
-        <span>✳</span>
+        <span>
+          <svg class="ico" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>
+        </span>
         <div>
-          <strong>Generate content ideas</strong>
-          <small>Find your next Reel idea with AI.</small>
+          <strong>Quick content ideas</strong>
+          <small>Get 10 Reel ideas for any topic.</small>
         </div>
       </a>
     </div>
@@ -142,7 +140,23 @@ export class DashboardComponent implements OnInit {
   formatNumber = formatNumber;
   formatDate = formatDate;
 
-  constructor(private api: ApiService) {}
+  constructor(
+    private api: ApiService,
+    private auth: AuthService
+  ) {}
+
+  get firstName(): string {
+    const name = this.auth.currentUser()?.name || '';
+    return name.split(' ')[0];
+  }
+
+  get greeting(): string {
+    const hour = new Date().getHours();
+
+    if (hour < 12) return 'Good morning';
+    if (hour < 18) return 'Good afternoon';
+    return 'Good evening';
+  }
 
   ngOnInit(): void {
     this.loadData();
